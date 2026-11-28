@@ -4,6 +4,7 @@ import httpx
 import base64
 import asyncio
 import time
+import re
 
 _TMDB_CANDIDATE_CACHE = {}
 _TMDB_CANDIDATE_CACHE_TTL = 300
@@ -1204,13 +1205,38 @@ def _is_firefly_wedding(media: dict) -> bool:
     return "firefly wedding" in names or "hotaru no yomeiri" in names
 
 
-def _is_adult_media(media: dict) -> bool:
-    """Keep playback behind the maturity gate, with a narrow Firefly Wedding correction."""
+def _is_apothecary_diaries(media: dict) -> bool:
+    """Match only the main Apothecary Diaries anime and numbered season titles."""
     if not isinstance(media, dict):
         return False
-    # AniList's adult flag/genre metadata is incorrectly classifying this title.
-    # Keep the exception title-specific; do not relax the gate for other anime.
-    if _is_firefly_wedding(media):
+    title = media.get("title") or {}
+    if not isinstance(title, dict):
+        return False
+
+    known_names = {
+        "the apothecary diaries",
+        "kusuriya no hitorigoto",
+        "薬屋のひとりごと",
+    }
+    for key in ("english", "romaji", "native"):
+        name = re.sub(r"[^\w]+", " ", str(title.get(key) or "").casefold(), flags=re.UNICODE).strip()
+        base = re.sub(
+            r"\s+(?:season\s+\d+|\d+(?:st|nd|rd|th)?\s+season)(?:\s+part\s+\d+)?$",
+            "",
+            name,
+        ).strip()
+        if base in known_names:
+            return True
+    return False
+
+
+def _is_adult_media(media: dict) -> bool:
+    """Keep playback behind the maturity gate, with narrow title-specific metadata corrections."""
+    if not isinstance(media, dict):
+        return False
+    # AniList can mislabel these known non-hentai titles as adult.
+    # Corrections are exact-title-family matches; every other title still uses the full gate.
+    if _is_firefly_wedding(media) or _is_apothecary_diaries(media):
         return False
     if media.get("isAdult") is True:
         return True

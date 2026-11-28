@@ -109,6 +109,52 @@ class ExtraPlaybackTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(endpoints._is_adult_media({"tags": [{"name": "hentai", "isAdult": False}]}))
         self.assertFalse(endpoints._is_adult_media({"genres": ["Action"], "tags": [{"name": "Adventure", "isAdult": False}]}))
 
+    def test_apothecary_diaries_season_titles_are_not_misclassified_by_adult_metadata(self):
+        season_three = {
+            "title": {
+                "english": "The Apothecary Diaries Season 3",
+                "romaji": "Kusuriya no Hitorigoto 3rd Season",
+                "native": "薬屋のひとりごと",
+            },
+            "isAdult": True,
+            "genres": ["Drama", "Mystery"],
+            "tags": [{"name": "Adult", "isAdult": True}],
+        }
+        self.assertFalse(endpoints._is_adult_media(season_three))
+
+    def test_apothecary_diaries_exception_does_not_match_unrelated_adult_titles(self):
+        adult_special = {
+            "title": {"english": "The Apothecary Diaries Hentai Special"},
+            "isAdult": True,
+            "genres": ["Hentai"],
+            "tags": [{"name": "Hentai", "isAdult": True}],
+        }
+        self.assertTrue(endpoints._is_adult_media(adult_special))
+
+    async def test_apothecary_diaries_season_three_playback_is_not_blocked_by_false_adult_flag(self):
+        media = {
+            "id": 99031,
+            "idMal": None,
+            "format": "TV",
+            "isAdult": True,
+            "genres": ["Drama", "Mystery"],
+            "tags": [{"name": "Adult", "isAdult": True}],
+            "title": {
+                "english": "The Apothecary Diaries Season 3",
+                "romaji": "Kusuriya no Hitorigoto 3rd Season",
+                "native": "薬屋のひとりごと",
+            },
+        }
+        extras = [{"name": "AniEmbed", "url": "https://aniembed.se/e/99031/1?lang=sub"}]
+        with (
+            patch.dict(os.environ, {"TMDB_API_KEY": ""}),
+            patch("src.endpoints.anilist_query", new=AsyncMock(return_value={"Media": media})),
+            patch("src.endpoints.get_extra_playback_sources", new=AsyncMock(return_value=extras)) as provider_lookup,
+        ):
+            result = await endpoints.get_embed_playback(99031, 1, "sub")
+        self.assertEqual(result["sources"], extras)
+        provider_lookup.assert_awaited_once()
+
     def test_firefly_wedding_is_not_misclassified_by_adult_metadata(self):
         english_title = {
             "title": {"english": "Firefly Wedding", "romaji": "Hotaru no Yomeiri"},
